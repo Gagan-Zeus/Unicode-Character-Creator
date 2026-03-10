@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Unicode Character Creator</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <h1>Unicode Character Creator</h1>
+      <button id="theme-toggle" class="theme-toggle" aria-label="Toggle theme">
+        <svg class="icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+        <svg class="icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      </button>
+    </header>
+    <p class="subtitle">Upload an image or draw something, then convert it to Unicode art</p>
+
+    <!-- Tab Switcher -->
+    <div class="tabs">
+      <button class="tab active" data-tab="draw">Draw</button>
+      <button class="tab" data-tab="upload">Upload Image</button>
+    </div>
+
+    <!-- Draw Panel -->
+    <div id="draw-panel" class="panel active">
+      <div class="canvas-toolbar">
+        <label>
+          Brush Size
+          <input type="range" id="brush-size" min="1" max="30" value="8">
+        </label>
+        <label>
+          Color
+          <input type="color" id="brush-color" value="#ffffff">
+        </label>
+        <button id="eraser-btn" class="tool-btn">Eraser</button>
+        <button id="clear-btn" class="tool-btn danger">Clear</button>
+      </div>
+      <canvas id="draw-canvas" width="400" height="400"></canvas>
+    </div>
+
+    <!-- Upload Panel -->
+    <div id="upload-panel" class="panel">
+      <div class="upload-area" id="upload-area">
+        <p>Drag & drop an image here or click to browse</p>
+        <input type="file" id="file-input" accept="image/*" hidden>
+      </div>
+      <canvas id="preview-canvas" width="400" height="400" style="display:none;"></canvas>
+      <img id="preview-img" style="display:none;">
+    </div>
+
+    <!-- Conversion Controls -->
+    <div class="controls">
+      <label>
+        Output Width (chars)
+        <input type="number" id="output-width" value="80" min="10" max="200">
+      </label>
+      <label>
+        Style
+        <select id="char-style">
+          <option value="blocks">Block Elements (█▓▒░)</option>
+          <option value="braille">Braille Patterns</option>
+          <option value="ascii">ASCII ( .:-=+*#%@)</option>
+        </select>
+      </label>
+      <button id="convert-btn" class="primary-btn">Convert to Unicode</button>
+    </div>
+
+    <!-- Output -->
+    <div id="output-section" style="display:none;">
+      <div class="output-header">
+        <h2>Result</h2>
+        <button id="copy-btn" class="primary-btn copy-btn">Copy</button>
+      </div>
+      <pre id="output"></pre>
+      <span id="copy-toast" class="toast">Copied!</span>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
