@@ -21,20 +21,80 @@
   const brushSize = document.getElementById('brush-size');
   const brushColor = document.getElementById('brush-color');
   const eraserBtn = document.getElementById('eraser-btn');
+  const undoBtn = document.getElementById('undo-btn');
+  const redoBtn = document.getElementById('redo-btn');
   const clearBtn = document.getElementById('clear-btn');
   const convertBtn = document.getElementById('convert-btn');
   const copyBtn = document.getElementById('copy-btn');
+  const downloadBtn = document.getElementById('download-btn');
   const outputSection = document.getElementById('output-section');
   const outputPre = document.getElementById('output');
   const copyToast = document.getElementById('copy-toast');
   const outputWidth = document.getElementById('output-width');
   const charStyle = document.getElementById('char-style');
+  const contrastSlider = document.getElementById('contrast-slider');
+  const invertToggle = document.getElementById('invert-toggle');
+  const livePreviewToggle = document.getElementById('live-preview-toggle');
   const tabs = document.querySelectorAll('.tab');
+  const shortcutsBtn = document.getElementById('shortcuts-btn');
+  const shortcutsModal = document.getElementById('shortcuts-modal');
+  const closeShortcuts = document.getElementById('close-shortcuts');
 
   let activeTab = 'draw';
   let isDrawing = false;
   let isEraser = false;
   let uploadedImage = null;
+  
+  // ── Undo/Redo System ──
+  let undoStack = [];
+  let redoStack = [];
+  const MAX_UNDO = 50;
+  
+  function saveState() {
+    if (activeTab !== 'draw') return;
+    const state = drawCanvas.toDataURL();
+    undoStack.push(state);
+    if (undoStack.length > MAX_UNDO) undoStack.shift();
+    redoStack = [];
+    updateUndoRedoButtons();
+  }
+  
+  function undo() {
+    if (undoStack.length <= 1) return;
+    redoStack.push(undoStack.pop());
+    const prevState = undoStack[undoStack.length - 1];
+    restoreCanvasState(prevState);
+    updateUndoRedoButtons();
+    if (livePreviewToggle.checked) convertToUnicode();
+  }
+  
+  function redo() {
+    if (redoStack.length === 0) return;
+    const nextState = redoStack.pop();
+    undoStack.push(nextState);
+    restoreCanvasState(nextState);
+    updateUndoRedoButtons();
+    if (livePreviewToggle.checked) convertToUnicode();
+  }
+  
+  function restoreCanvasState(dataUrl) {
+    const img = new Image();
+    img.onload = () => {
+      drawCtx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+      drawCtx.drawImage(img, 0, 0);
+    };
+    img.src = dataUrl;
+  }
+  
+  function updateUndoRedoButtons() {
+    undoBtn.disabled = undoStack.length <= 1;
+    redoBtn.disabled = redoStack.length === 0;
+    undoBtn.style.opacity = undoBtn.disabled ? '0.5' : '1';
+    redoBtn.style.opacity = redoBtn.disabled ? '0.5' : '1';
+  }
+  
+  // Initialize with first state
+  saveState();
 
   // ── Tabs ──
   tabs.forEach(tab => {
@@ -95,11 +155,20 @@
 
   drawCanvas.addEventListener('mousedown', startDraw);
   drawCanvas.addEventListener('mousemove', draw);
-  drawCanvas.addEventListener('mouseup', stopDraw);
-  drawCanvas.addEventListener('mouseleave', stopDraw);
+  drawCanvas.addEventListener('mouseup', () => {
+    stopDraw();
+    saveState();
+  });
+  drawCanvas.addEventListener('mouseleave', () => {
+    stopDraw();
+    saveState();
+  });
   drawCanvas.addEventListener('touchstart', startDraw, { passive: false });
   drawCanvas.addEventListener('touchmove', draw, { passive: false });
-  drawCanvas.addEventListener('touchend', stopDraw);
+  drawCanvas.addEventListener('touchend', () => {
+    stopDraw();
+    saveState();
+  });
 
   eraserBtn.addEventListener('click', () => {
     isEraser = !isEraser;
@@ -108,7 +177,11 @@
 
   clearBtn.addEventListener('click', () => {
     initCanvas();
+    saveState();
   });
+  
+  undoBtn.addEventListener('click', undo);
+  redoBtn.addEventListener('click', redo);
 
   // ── Upload ──
   uploadArea.addEventListener('click', () => fileInput.click());
@@ -164,7 +237,12 @@
   const BLOCK_CHARS = [' ', '░', '▒', '▓', '█'];
   const ASCII_CHARS = [' ', '.', ':', '-', '=', '+', '*', '#', '%', '@'];
 
-  function getGrayscaleData(canvas, targetWidth) {
+  function applyContrast(lum, contrast) {
+    const factor = (259 * (contrast + 255)) / (255 * (259 - contrast));
+    return Math.max(0, Math.min(255, factor * (lum - 128) + 128));
+  }
+
+  function getGrayscaleData(canvas, targetWidth, contrast, invert) {
     // Character height is roughly 2x width in monospace fonts, so halve the height
     const aspect = canvas.height / canvas.width;
     const targetHeight = Math.round(targetWidth * aspect * 0.5);
@@ -183,7 +261,11 @@
       for (let x = 0; x < width; x++) {
         const i = (y * width + x) * 4;
         // Luminance
-        const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        let lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        // Apply contrast
+        lum = applyContrast(lum, contrast - 100);
+        // Invert if needed
+        if (invert) lum = 255 - lum;
         row.push(lum);
       }
       gray.push(row);
@@ -215,7 +297,7 @@
     return result;
   }
 
-  function convertBraille(sourceCanvas, targetWidth) {
+  function convertBraille(sourceCanvas, targetWidth, contrast, invert) {
     // Braille chars map 2x4 pixel blocks into a single character
     // Each braille char encodes an 2-wide x 4-tall dot grid
     const aspect = sourceCanvas.height / sourceCanvas.width;
@@ -230,14 +312,18 @@
     const imageData = tmpCtx.getImageData(0, 0, pixelWidth, pixelHeight);
     const { data, width, height } = imageData;
 
-    // Build binary brightness grid
+    // Build binary brightness grid with contrast and invert
     const threshold = 128;
     const bits = [];
     for (let y = 0; y < height; y++) {
       bits[y] = [];
       for (let x = 0; x < width; x++) {
         const i = (y * width + x) * 4;
-        const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        let lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        // Apply contrast
+        lum = applyContrast(lum, contrast - 100);
+        // Invert if needed
+        if (invert) lum = 255 - lum;
         bits[y][x] = lum >= threshold ? 1 : 0;
       }
     }
@@ -300,9 +386,12 @@
     return lines.join('\n');
   }
 
-  convertBtn.addEventListener('click', () => {
+  // ── Convert to Unicode (main function) ──
+  function convertToUnicode() {
     const width = parseInt(outputWidth.value, 10) || 80;
     const style = charStyle.value;
+    const contrast = parseInt(contrastSlider.value, 10) || 100;
+    const invert = invertToggle.checked;
     let sourceCanvas;
 
     if (activeTab === 'draw') {
@@ -317,17 +406,52 @@
 
     let result;
     if (style === 'braille') {
-      result = convertBraille(sourceCanvas, width);
+      result = convertBraille(sourceCanvas, width, contrast, invert);
     } else {
-      const { gray, width: w, height: h } = getGrayscaleData(sourceCanvas, width);
+      const { gray, width: w, height: h } = getGrayscaleData(sourceCanvas, width, contrast, invert);
       result = style === 'blocks' ? convertBlocks(gray, w, h) : convertAscii(gray, w, h);
     }
 
     result = trimOutput(result);
     outputPre.textContent = result;
     outputSection.style.display = 'block';
-    outputSection.scrollIntoView({ behavior: 'smooth' });
+    if (!isLivePreview) {
+      outputSection.scrollIntoView({ behavior: 'smooth' });
+    }
+  }
+  
+  let isLivePreview = false;
+  let livePreviewTimeout = null;
+  
+  function triggerLivePreview() {
+    if (!livePreviewToggle.checked || !outputSection.style.display || outputSection.style.display === 'none') return;
+    isLivePreview = true;
+    clearTimeout(livePreviewTimeout);
+    livePreviewTimeout = setTimeout(() => {
+      convertToUnicode();
+      isLivePreview = false;
+    }, 150);
+  }
+  
+  // Listen for drawing events for live preview
+  drawCanvas.addEventListener('mousemove', () => {
+    if (isDrawing) triggerLivePreview();
   });
+  drawCanvas.addEventListener('touchmove', () => {
+    if (isDrawing) triggerLivePreview();
+  });
+  
+  // Also update on control changes when live preview is enabled
+  livePreviewToggle.addEventListener('change', () => {
+    if (livePreviewToggle.checked && activeTab === 'draw') {
+      convertToUnicode();
+    }
+  });
+  
+  contrastSlider.addEventListener('input', triggerLivePreview);
+  invertToggle.addEventListener('change', triggerLivePreview);
+
+  convertBtn.addEventListener('click', convertToUnicode);
 
   // ── Copy ──
   copyBtn.addEventListener('click', () => {
@@ -336,5 +460,74 @@
       copyToast.classList.add('show');
       setTimeout(() => copyToast.classList.remove('show'), 1500);
     });
+  });
+  
+  // ── Download as TXT ──
+  downloadBtn.addEventListener('click', () => {
+    const text = outputPre.textContent;
+    const blob = new Blob([text], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'unicode-art.txt';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  });
+  
+  // ── Shortcuts Modal ──
+  shortcutsBtn.addEventListener('click', () => {
+    shortcutsModal.style.display = 'flex';
+  });
+  
+  closeShortcuts.addEventListener('click', () => {
+    shortcutsModal.style.display = 'none';
+  });
+  
+  shortcutsModal.addEventListener('click', (e) => {
+    if (e.target === shortcutsModal) {
+      shortcutsModal.style.display = 'none';
+    }
+  });
+  
+  // ── Keyboard Shortcuts ──
+  document.addEventListener('keydown', (e) => {
+    // Ctrl+Z - Undo
+    if (e.ctrlKey && e.key === 'z' && activeTab === 'draw') {
+      e.preventDefault();
+      undo();
+    }
+    // Ctrl+Y - Redo
+    if (e.ctrlKey && e.key === 'y' && activeTab === 'draw') {
+      e.preventDefault();
+      redo();
+    }
+    // Ctrl+C or Ctrl+Enter - Convert
+    if ((e.ctrlKey && e.key === 'c') || (e.ctrlKey && e.key === 'Enter')) {
+      e.preventDefault();
+      convertToUnicode();
+    }
+    // Ctrl+S - Save/Download
+    if (e.ctrlKey && e.key === 's') {
+      e.preventDefault();
+      if (outputSection.style.display !== 'none') {
+        downloadBtn.click();
+      }
+    }
+    // E - Toggle Eraser
+    if (e.key === 'e' && activeTab === 'draw' && !['INPUT', 'TEXTAREA'].includes(e.target.tagName)) {
+      e.preventDefault();
+      eraserBtn.click();
+    }
+    // ? - Show shortcuts
+    if (e.key === '?' && !['INPUT', 'TEXTAREA'].includes(e.target.tagName)) {
+      e.preventDefault();
+      shortcutsModal.style.display = 'flex';
+    }
+    // Escape - Close modal
+    if (e.key === 'Escape') {
+      shortcutsModal.style.display = 'none';
+    }
   });
 })();
